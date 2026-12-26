@@ -1,0 +1,978 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>GHOST·MAIL // EML READER</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:       #080c10;
+  --bg2:      #0d1117;
+  --bg3:      #111820;
+  --border:   #1a2a3a;
+  --accent:   #00e5ff;
+  --accent2:  #39ff14;
+  --accent3:  #ff003c;
+  --warn:     #ffb300;
+  --dim:      #2a4a5a;
+  --text:     #c8dde8;
+  --textdim:  #4a7a8a;
+  --glow:     0 0 8px #00e5ff66;
+  --glow2:    0 0 12px #39ff1466;
+  --font-mono: 'Share Tech Mono', monospace;
+  --font-hdr:  'Orbitron', monospace;
+}
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html, body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+body::before {
+  content: '';
+  pointer-events: none;
+  position: fixed; inset: 0;
+  background: repeating-linear-gradient(to bottom,transparent 0px,transparent 3px,rgba(0,0,0,0.17) 3px,rgba(0,0,0,0.17) 4px);
+  z-index: 9999;
+}
+body::after {
+  content: '';
+  pointer-events: none;
+  position: fixed; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 55%, rgba(0,0,0,0.68) 100%);
+  z-index: 9998;
+}
+
+/* ── LAYOUT ── */
+.shell { max-width: 1120px; margin: 0 auto; padding: 18px 18px 80px; }
+
+/* ── HEADER ── */
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  border-bottom: 1px solid var(--border); padding-bottom: 14px; margin-bottom: 18px;
+  flex-wrap: wrap; gap: 10px;
+}
+.logo { font-family: var(--font-hdr); font-size: 20px; font-weight: 900; letter-spacing: 4px; color: var(--accent); text-shadow: var(--glow); }
+.logo span { color: var(--accent3); text-shadow: 0 0 8px #ff003c88; }
+.status-bar { font-size: 11px; color: var(--textdim); letter-spacing: 1px; display: flex; align-items: center; gap: 14px; }
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent2); box-shadow: var(--glow2); animation: blink 2s step-end infinite; }
+@keyframes blink { 50% { opacity: 0; } }
+
+/* ── TOP NAV ── */
+.top-nav { display: flex; gap: 0; border: 1px solid var(--border); margin-bottom: 18px; }
+.nav-tab {
+  padding: 9px 20px; font-family: var(--font-hdr); font-size: 9px; letter-spacing: 3px;
+  cursor: pointer; color: var(--textdim); border: none; background: var(--bg2);
+  border-right: 1px solid var(--border); transition: all 0.15s; flex: 1; text-align: center;
+}
+.nav-tab:last-child { border-right: none; }
+.nav-tab:hover { color: var(--text); background: var(--bg3); }
+.nav-tab.active { color: var(--accent); background: var(--bg3); border-bottom: 2px solid var(--accent); }
+
+/* ── VIEW PAGES ── */
+.view { display: none; }
+.view.active { display: block; }
+
+/* ── UPLOAD ZONE ── */
+.upload-zone {
+  border: 1px dashed var(--dim); background: var(--bg2);
+  padding: 36px 20px; text-align: center; cursor: pointer;
+  transition: all 0.2s; position: relative; margin-bottom: 16px;
+}
+.upload-zone:hover, .upload-zone.drag {
+  border-color: var(--accent); background: #0a1520;
+  box-shadow: inset 0 0 30px #00e5ff0a, var(--glow);
+}
+.upload-zone input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.upload-icon { font-size: 26px; color: var(--dim); margin-bottom: 8px; transition: color 0.2s; }
+.upload-zone:hover .upload-icon { color: var(--accent); }
+.upload-label { font-family: var(--font-hdr); font-size: 11px; letter-spacing: 3px; color: var(--textdim); }
+.upload-sub { color: var(--dim); font-size: 11px; margin-top: 5px; }
+
+/* ── PANELS ── */
+.panel { background: var(--bg2); border: 1px solid var(--border); margin-bottom: 13px; }
+.panel-head {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 8px 14px; border-bottom: 1px solid var(--border);
+  background: var(--bg3); cursor: pointer; user-select: none; gap: 10px;
+}
+.panel-head:hover { background: #111c24; }
+.panel-title { font-family: var(--font-hdr); font-size: 10px; letter-spacing: 3px; color: var(--accent); display: flex; align-items: center; gap: 8px; }
+.panel-title .tag { font-size: 9px; color: var(--bg); background: var(--accent); padding: 1px 5px; letter-spacing: 1px; }
+.panel-toggle { color: var(--dim); font-size: 12px; transition: transform 0.2s; }
+.panel.collapsed .panel-toggle { transform: rotate(-90deg); }
+.panel.collapsed .panel-body { display: none; }
+.panel-body { padding: 14px; }
+
+/* ── KEY HEADERS ── */
+.kheader-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 8px; }
+.kh-row { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; background: var(--bg3); border-left: 2px solid var(--dim); }
+.kh-key { font-size: 9px; letter-spacing: 2px; color: var(--textdim); font-family: var(--font-hdr); }
+.kh-val { color: var(--accent); word-break: break-word; line-height: 1.5; font-size: 12px; }
+.kh-row.highlight { border-left-color: var(--accent); }
+
+/* ── ALL HEADERS ── */
+.hdr-table { width: 100%; border-collapse: collapse; }
+.hdr-table tr:nth-child(even) td { background: #0a1218; }
+.hdr-table td { padding: 5px 10px; vertical-align: top; border-bottom: 1px solid #0d1820; word-break: break-all; line-height: 1.5; }
+.hdr-table td:first-child { color: var(--accent2); white-space: nowrap; min-width: 180px; font-size: 11px; padding-right: 16px; opacity: 0.8; }
+.hdr-table td:last-child { color: var(--textdim); }
+.hdr-search { width: 100%; background: var(--bg3); border: 1px solid var(--border); color: var(--text); font-family: var(--font-mono); padding: 7px 12px; font-size: 12px; outline: none; margin-bottom: 10px; }
+.hdr-search:focus { border-color: var(--accent); box-shadow: var(--glow); }
+.hdr-search::placeholder { color: var(--dim); }
+
+/* ── SECURITY ── */
+.sec-grid { display: flex; flex-wrap: wrap; gap: 10px; }
+.sec-badge { padding: 8px 14px; border: 1px solid; display: flex; flex-direction: column; gap: 3px; min-width: 130px; }
+.sec-badge.pass   { border-color: var(--accent2); color: var(--accent2); }
+.sec-badge.fail   { border-color: var(--accent3); color: var(--accent3); }
+.sec-badge.warn   { border-color: var(--warn);    color: var(--warn); }
+.sec-badge.unknown{ border-color: var(--dim);     color: var(--textdim); }
+.sec-label  { font-family: var(--font-hdr); font-size: 9px; letter-spacing: 3px; opacity: 0.7; }
+.sec-status { font-size: 13px; font-weight: bold; }
+.sec-detail { font-size: 10px; opacity: 0.7; line-height: 1.4; }
+
+/* ── META BAR ── */
+.meta-bar { display: flex; flex-wrap: wrap; gap: 14px; padding: 10px 14px; background: var(--bg3); border: 1px solid var(--border); margin-bottom: 13px; font-size: 11px; color: var(--textdim); }
+.meta-item { display: flex; align-items: center; gap: 6px; }
+.meta-item strong { color: var(--accent); font-weight: normal; }
+
+/* ── BODY TABS ── */
+.body-tabs { display: flex; border-bottom: 1px solid var(--border); background: var(--bg3); }
+.body-tab { padding: 8px 16px; cursor: pointer; font-family: var(--font-hdr); font-size: 9px; letter-spacing: 2px; color: var(--textdim); border: none; background: none; border-bottom: 2px solid transparent; transition: all 0.15s; }
+.body-tab:hover { color: var(--text); }
+.body-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.body-content { display: none; }
+.body-content.active { display: block; }
+.email-frame { width: 100%; border: none; min-height: 400px; background: #fff; display: block; }
+.text-body { white-space: pre-wrap; word-break: break-word; color: var(--text); line-height: 1.7; padding: 14px; font-size: 12.5px; max-height: 600px; overflow-y: auto; }
+.raw-body  { white-space: pre-wrap; word-break: break-all; color: var(--textdim); line-height: 1.5; padding: 14px; font-size: 11px; max-height: 500px; overflow-y: auto; }
+
+/* ── ATTACHMENTS ── */
+.attach-list { display: flex; flex-direction: column; gap: 8px; }
+.attach-item { display: flex; align-items: center; justify-content: space-between; padding: 10px 14px; background: var(--bg3); border: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+.attach-name { color: var(--text); font-size: 12px; word-break: break-all; }
+.attach-meta { color: var(--textdim); font-size: 11px; }
+
+/* ── BUTTONS ── */
+.btn { padding: 6px 14px; font-family: var(--font-hdr); font-size: 9px; letter-spacing: 2px; cursor: pointer; border: 1px solid; background: transparent; transition: all 0.15s; }
+.btn-accent { color: var(--accent);  border-color: var(--accent); }
+.btn-accent:hover { background: var(--accent);  color: var(--bg); box-shadow: var(--glow); }
+.btn-green  { color: var(--accent2); border-color: var(--accent2); }
+.btn-green:hover  { background: var(--accent2); color: var(--bg); box-shadow: var(--glow2); }
+.btn-red    { color: var(--accent3); border-color: var(--accent3); }
+.btn-red:hover    { background: var(--accent3); color: var(--bg); }
+.btn-warn   { color: var(--warn);    border-color: var(--warn); }
+.btn-warn:hover   { background: var(--warn);    color: var(--bg); }
+
+/* ── HOP CHAIN ── */
+.hop-timeline { padding: 10px 0; }
+.hop-row { display: flex; align-items: flex-start; gap: 0; margin-bottom: 0; position: relative; }
+.hop-connector {
+  display: flex; flex-direction: column; align-items: center;
+  min-width: 44px; padding-top: 14px;
+}
+.hop-node {
+  width: 14px; height: 14px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--bg);
+  box-shadow: var(--glow); flex-shrink: 0;
+  position: relative; z-index: 1;
+}
+.hop-node.first { background: var(--accent2); border-color: var(--accent2); box-shadow: var(--glow2); }
+.hop-node.last  { background: var(--accent);  box-shadow: 0 0 14px #00e5ffaa; }
+.hop-line { width: 2px; flex: 1; min-height: 30px; background: linear-gradient(to bottom, var(--accent) 0%, var(--dim) 100%); opacity: 0.35; }
+.hop-row:last-child .hop-line { display: none; }
+.hop-card {
+  flex: 1; background: var(--bg3); border: 1px solid var(--border);
+  padding: 10px 14px; margin-bottom: 8px; margin-left: 0;
+}
+.hop-card:hover { border-color: var(--dim); }
+.hop-header { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+.hop-idx { font-family: var(--font-hdr); font-size: 9px; color: var(--dim); letter-spacing: 1px; }
+.hop-from { color: var(--accent); font-size: 12px; }
+.hop-arrow { color: var(--dim); }
+.hop-by   { color: var(--accent2); font-size: 12px; }
+.hop-proto { font-family: var(--font-hdr); font-size: 9px; letter-spacing: 2px; color: var(--bg); background: var(--dim); padding: 1px 5px; }
+.hop-meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; color: var(--textdim); }
+.hop-ts   { }
+.hop-delay { }
+.hop-delay.slow { color: var(--warn); }
+.hop-delay.veryslow { color: var(--accent3); }
+.hop-raw-toggle { font-size: 10px; color: var(--dim); cursor: pointer; margin-left: auto; }
+.hop-raw-toggle:hover { color: var(--accent); }
+.hop-raw { display: none; margin-top: 8px; font-size: 10px; color: var(--textdim); white-space: pre-wrap; word-break: break-all; border-top: 1px solid var(--border); padding-top: 8px; max-height: 100px; overflow-y: auto; }
+.hop-raw.open { display: block; }
+
+/* ── LINK EXTRACTOR ── */
+.link-list { display: flex; flex-direction: column; gap: 6px; }
+.link-item { padding: 9px 12px; background: var(--bg3); border: 1px solid var(--border); border-left: 3px solid var(--dim); position: relative; }
+.link-item.mismatch { border-left-color: var(--accent3); background: #120008; }
+.link-url { color: var(--accent); word-break: break-all; font-size: 12px; line-height: 1.5; }
+.link-text-label { font-size: 10px; color: var(--textdim); margin-top: 3px; }
+.link-text-label span { color: var(--text); }
+.link-mismatch-flag { font-family: var(--font-hdr); font-size: 9px; letter-spacing: 1px; color: var(--accent3); margin-top: 3px; }
+.link-source-tag { font-family: var(--font-hdr); font-size: 8px; letter-spacing: 1px; color: var(--bg); background: var(--dim); padding: 1px 4px; position: absolute; top: 9px; right: 12px; }
+.link-filter-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.link-filter-btn { padding: 4px 10px; font-family: var(--font-hdr); font-size: 8px; letter-spacing: 2px; cursor: pointer; border: 1px solid var(--border); background: var(--bg3); color: var(--textdim); transition: all 0.15s; }
+.link-filter-btn.active { border-color: var(--accent); color: var(--accent); }
+
+/* ── TOOLTIP PREVIEW ── */
+#link-tooltip {
+  position: fixed; z-index: 10001;
+  background: var(--bg3); border: 1px solid var(--accent);
+  padding: 10px 14px; max-width: 480px;
+  font-size: 11px; color: var(--text); line-height: 1.6;
+  box-shadow: var(--glow); pointer-events: none; opacity: 0;
+  transition: opacity 0.15s; word-break: break-all;
+}
+#link-tooltip.show { opacity: 1; }
+#link-tooltip .tt-label { font-family: var(--font-hdr); font-size: 8px; letter-spacing: 2px; color: var(--textdim); margin-bottom: 4px; }
+#link-tooltip .tt-url   { color: var(--accent); }
+#link-tooltip .tt-domain{ font-size: 13px; font-weight: bold; margin-top: 4px; color: var(--accent2); }
+#link-tooltip .tt-warn  { color: var(--accent3); font-family: var(--font-hdr); font-size: 9px; letter-spacing: 1px; margin-top: 5px; }
+
+/* ── DIFF VIEW ── */
+.diff-uploads { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+@media (max-width: 640px) { .diff-uploads { grid-template-columns: 1fr; } }
+.diff-upload-slot { border: 1px dashed var(--dim); background: var(--bg2); padding: 24px; text-align: center; cursor: pointer; position: relative; transition: all 0.2s; }
+.diff-upload-slot:hover { border-color: var(--accent); }
+.diff-upload-slot input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+.diff-slot-label { font-family: var(--font-hdr); font-size: 10px; letter-spacing: 3px; color: var(--textdim); }
+.diff-slot-file  { color: var(--accent2); font-size: 12px; margin-top: 6px; min-height: 18px; }
+.diff-run-bar    { display: flex; align-items: center; gap: 12px; margin-bottom: 14px; flex-wrap: wrap; }
+.diff-summary    { display: flex; gap: 14px; flex-wrap: wrap; font-size: 11px; }
+.diff-sum-item   { display: flex; gap: 5px; align-items: center; }
+.diff-table      { width: 100%; border-collapse: collapse; }
+.diff-table th   { font-family: var(--font-hdr); font-size: 9px; letter-spacing: 2px; padding: 8px 10px; background: var(--bg3); border-bottom: 1px solid var(--border); color: var(--textdim); text-align: left; }
+.diff-table td   { padding: 6px 10px; vertical-align: top; border-bottom: 1px solid #0d1820; word-break: break-all; line-height: 1.5; font-size: 11px; }
+.diff-table td.key-col { color: var(--accent2); white-space: nowrap; min-width: 150px; font-size: 10px; padding-right: 14px; opacity: 0.8; }
+.diff-row-same   td { color: var(--textdim); }
+.diff-row-differ td:not(.key-col) { background: #0d1a00; color: var(--text); }
+.diff-row-differ td.val-a { border-left: 2px solid var(--accent2); }
+.diff-row-differ td.val-b { border-left: 2px solid var(--accent3); }
+.diff-row-only_a td:not(.key-col) { background: #001408; color: var(--accent2); border-left: 2px solid var(--accent2); }
+.diff-row-only_b td:not(.key-col) { background: #0a0008; color: var(--accent3); border-left: 2px solid var(--accent3); }
+.diff-filter-bar { display: flex; gap: 8px; margin-bottom: 10px; flex-wrap: wrap; }
+.diff-search { width: 100%; background: var(--bg3); border: 1px solid var(--border); color: var(--text); font-family: var(--font-mono); padding: 7px 12px; font-size: 12px; outline: none; margin-bottom: 10px; }
+.diff-search:focus { border-color: var(--accent); box-shadow: var(--glow); }
+.diff-search::placeholder { color: var(--dim); }
+
+/* ── MISC ── */
+.msg-empty { padding: 20px; text-align: center; color: var(--dim); font-size: 11px; letter-spacing: 2px; }
+.msg-error { padding: 12px 14px; border: 1px solid var(--accent3); color: var(--accent3); font-size: 12px; margin-bottom: 14px; background: #1a0008; }
+#loader { display: none; text-align: center; padding: 30px; font-family: var(--font-hdr); font-size: 11px; letter-spacing: 4px; color: var(--accent); }
+.loading-bar  { width: 200px; height: 2px; background: var(--border); margin: 12px auto 0; overflow: hidden; }
+.loading-fill { width: 40%; height: 100%; background: var(--accent); box-shadow: var(--glow); animation: load 1s ease-in-out infinite alternate; }
+@keyframes load { 0% { transform: translateX(-100%); } 100% { transform: translateX(350%); } }
+#toast { position: fixed; bottom: 24px; right: 24px; background: var(--accent2); color: var(--bg); font-family: var(--font-hdr); font-size: 10px; letter-spacing: 2px; padding: 8px 16px; opacity: 0; transition: opacity 0.25s; pointer-events: none; z-index: 10000; }
+#toast.show { opacity: 1; }
+::-webkit-scrollbar { width: 5px; height: 5px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--dim); }
+::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+.fade-in { animation: fadeIn 0.35s ease; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: none; } }
+</style>
+</head>
+<body>
+<div class="shell">
+
+  <!-- HEADER -->
+  <header>
+    <div class="logo">GHOST<span>·</span>MAIL</div>
+    <div class="status-bar">
+      <div class="dot"></div>
+      <span>SYSTEM ONLINE</span>
+      <span id="sys-clock"></span>
+    </div>
+  </header>
+
+  <!-- TOP NAV -->
+  <div class="top-nav">
+    <div class="nav-tab active" onclick="switchView('view-reader', this)">⬡ READER</div>
+    <div class="nav-tab" onclick="switchView('view-hops', this)">◎ HOP CHAIN</div>
+    <div class="nav-tab" onclick="switchView('view-links', this)">⬡ LINK MAP</div>
+    <div class="nav-tab" onclick="switchView('view-diff', this)">≠ DIFF</div>
+  </div>
+
+  <!-- ══════════════ VIEW: READER ══════════════ -->
+  <div class="view active" id="view-reader">
+    <div class="upload-zone" id="drop-zone">
+      <input type="file" id="file-input" accept=".eml">
+      <div class="upload-icon">⬡</div>
+      <div class="upload-label">DROP EML FILE / CLICK TO SELECT</div>
+      <div class="upload-sub">stays local · never sent anywhere</div>
+    </div>
+
+    <div id="loader">DECRYPTING TRANSMISSION<div class="loading-bar"><div class="loading-fill"></div></div></div>
+    <div id="error-box" class="msg-error" style="display:none"></div>
+
+    <div id="results" style="display:none">
+      <div class="meta-bar fade-in" id="meta-bar"></div>
+
+      <!-- SECURITY -->
+      <div class="panel fade-in" id="sec-panel">
+        <div class="panel-head" onclick="togglePanel(this)">
+          <div class="panel-title">⚠ SECURITY ANALYSIS <span class="tag" id="sec-tag">—</span></div>
+          <span class="panel-toggle">▼</span>
+        </div>
+        <div class="panel-body"><div class="sec-grid" id="sec-grid"></div></div>
+      </div>
+
+      <!-- KEY HEADERS -->
+      <div class="panel fade-in">
+        <div class="panel-head" onclick="togglePanel(this)">
+          <div class="panel-title">◈ KEY HEADERS</div>
+          <span class="panel-toggle">▼</span>
+        </div>
+        <div class="panel-body"><div class="kheader-grid" id="key-headers"></div></div>
+      </div>
+
+      <!-- BODY -->
+      <div class="panel fade-in">
+        <div class="panel-head" style="cursor:default">
+          <div class="panel-title">▶ MESSAGE BODY</div>
+          <div style="display:flex;gap:8px">
+            <button class="btn btn-accent" onclick="copyBody()">COPY</button>
+            <button class="btn btn-green"  onclick="printView()">PRINT</button>
+          </div>
+        </div>
+        <div class="body-tabs" id="body-tabs"></div>
+        <div id="body-contents"></div>
+      </div>
+
+      <!-- ATTACHMENTS -->
+      <div class="panel fade-in" id="attach-panel" style="display:none">
+        <div class="panel-head" onclick="togglePanel(this)">
+          <div class="panel-title">⊕ ATTACHMENTS <span class="tag" id="attach-count">0</span></div>
+          <span class="panel-toggle">▼</span>
+        </div>
+        <div class="panel-body"><div class="attach-list" id="attach-list"></div></div>
+      </div>
+
+      <!-- ALL HEADERS -->
+      <div class="panel fade-in collapsed">
+        <div class="panel-head" onclick="togglePanel(this)">
+          <div class="panel-title">≡ ALL HEADERS <span class="tag" id="all-hdr-count">0</span></div>
+          <span class="panel-toggle">▼</span>
+        </div>
+        <div class="panel-body">
+          <input class="hdr-search" type="text" placeholder="FILTER HEADERS..." oninput="filterHeaders(this.value)">
+          <table class="hdr-table" id="all-headers"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ VIEW: HOP CHAIN ══════════════ -->
+  <div class="view" id="view-hops">
+    <div id="hops-empty" class="msg-empty">// LOAD AN EML FILE IN THE READER TAB FIRST</div>
+    <div id="hops-content" style="display:none">
+      <div class="meta-bar fade-in" id="hops-meta"></div>
+      <div class="panel fade-in">
+        <div class="panel-head" style="cursor:default">
+          <div class="panel-title">◎ TRANSMISSION HOP CHAIN</div>
+        </div>
+        <div class="panel-body">
+          <div class="hop-timeline" id="hop-timeline"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ VIEW: LINK MAP ══════════════ -->
+  <div class="view" id="view-links">
+    <div id="links-empty" class="msg-empty">// LOAD AN EML FILE IN THE READER TAB FIRST</div>
+    <div id="links-content" style="display:none">
+      <div class="meta-bar fade-in" id="links-meta"></div>
+      <div class="panel fade-in">
+        <div class="panel-head" style="cursor:default">
+          <div class="panel-title">⬡ EXTRACTED LINKS</div>
+        </div>
+        <div class="panel-body">
+          <div class="link-filter-bar" id="link-filter-bar">
+            <div class="link-filter-btn active" onclick="filterLinks('all', this)">ALL</div>
+            <div class="link-filter-btn" onclick="filterLinks('mismatch', this)">⚠ MISMATCH ONLY</div>
+            <div class="link-filter-btn" onclick="filterLinks('html', this)">HTML</div>
+            <div class="link-filter-btn" onclick="filterLinks('text', this)">PLAIN TEXT</div>
+          </div>
+          <div class="link-list" id="link-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══════════════ VIEW: DIFF ══════════════ -->
+  <div class="view" id="view-diff">
+    <div class="diff-uploads">
+      <div class="diff-upload-slot" id="diff-slot-a">
+        <input type="file" accept=".eml" id="diff-file-a" onchange="diffSlotChange('a', this)">
+        <div class="diff-slot-label">FILE A</div>
+        <div class="diff-slot-file" id="diff-name-a">— drop or click —</div>
+      </div>
+      <div class="diff-upload-slot" id="diff-slot-b">
+        <input type="file" accept=".eml" id="diff-file-b" onchange="diffSlotChange('b', this)">
+        <div class="diff-slot-label">FILE B</div>
+        <div class="diff-slot-file" id="diff-name-b">— drop or click —</div>
+      </div>
+    </div>
+    <div class="diff-run-bar">
+      <button class="btn btn-accent" onclick="runDiff()">RUN DIFF</button>
+      <button class="btn btn-red"    onclick="clearDiff()">CLEAR</button>
+      <div class="diff-summary" id="diff-summary"></div>
+    </div>
+    <div id="diff-error" class="msg-error" style="display:none"></div>
+    <div id="diff-loader" style="display:none" class="msg-empty">COMPARING...</div>
+    <div id="diff-results" style="display:none">
+      <div class="panel fade-in">
+        <div class="panel-head" style="cursor:default">
+          <div class="panel-title">≠ HEADER DIFF</div>
+        </div>
+        <div class="panel-body">
+          <input class="diff-search" type="text" placeholder="FILTER DIFF..." oninput="filterDiff(this.value)">
+          <div class="diff-filter-bar">
+            <div class="link-filter-btn active" onclick="filterDiffStatus('all', this)">ALL</div>
+            <div class="link-filter-btn" onclick="filterDiffStatus('differ', this)">DIFFER</div>
+            <div class="link-filter-btn" onclick="filterDiffStatus('only_a', this)">ONLY A</div>
+            <div class="link-filter-btn" onclick="filterDiffStatus('only_b', this)">ONLY B</div>
+            <div class="link-filter-btn" onclick="filterDiffStatus('same', this)">SAME</div>
+          </div>
+          <table class="diff-table" id="diff-table">
+            <thead><tr>
+              <th>HEADER</th>
+              <th id="diff-col-a">FILE A</th>
+              <th id="diff-col-b">FILE B</th>
+            </tr></thead>
+            <tbody id="diff-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /shell -->
+
+<div id="toast">COPIED</div>
+<div id="link-tooltip">
+  <div class="tt-label">DESTINATION URL</div>
+  <div class="tt-url" id="tt-url"></div>
+  <div class="tt-domain" id="tt-domain"></div>
+  <div class="tt-warn" id="tt-warn"></div>
+</div>
+
+<script>
+// ── Clock ──────────────────────────────────────────────────────────────
+const clockEl = document.getElementById('sys-clock');
+function tick() {
+  const n = new Date();
+  clockEl.textContent = n.toLocaleTimeString('en-GB',{hour12:false}) + ' ' +
+    n.toLocaleDateString('en-GB').replace(/\//g,'-');
+}
+tick(); setInterval(tick, 1000);
+
+// ── Helpers ────────────────────────────────────────────────────────────
+function esc(s) {
+  if (!s) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+function fmt_size(b) {
+  if (b < 1024) return b + ' B';
+  if (b < 1048576) return (b/1024).toFixed(1) + ' KB';
+  return (b/1048576).toFixed(2) + ' MB';
+}
+function fmt_delay(sec) {
+  if (sec === null || sec === undefined) return '—';
+  if (Math.abs(sec) < 60)  return sec + 's';
+  if (Math.abs(sec) < 3600) return Math.round(sec/60) + 'm';
+  return Math.round(sec/3600) + 'h';
+}
+function togglePanel(head) { head.closest('.panel').classList.toggle('collapsed'); }
+
+// ── View nav ───────────────────────────────────────────────────────────
+function switchView(id, tab) {
+  document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  tab.classList.add('active');
+}
+
+// ── State ──────────────────────────────────────────────────────────────
+let currentData = null;
+
+// ── Drop zone ──────────────────────────────────────────────────────────
+const dropZone  = document.getElementById('drop-zone');
+const fileInput = document.getElementById('file-input');
+['dragenter','dragover'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.add('drag'); }));
+['dragleave','drop'].forEach(e => dropZone.addEventListener(e, ev => { ev.preventDefault(); dropZone.classList.remove('drag'); }));
+dropZone.addEventListener('drop', ev => { const f = ev.dataTransfer.files[0]; if (f) processFile(f); });
+fileInput.addEventListener('change', ev => { if (ev.target.files[0]) processFile(ev.target.files[0]); });
+
+async function processFile(file) {
+  if (!file.name.endsWith('.eml')) { showError('ERROR // Only .eml files are accepted.'); return; }
+  document.getElementById('loader').style.display = 'block';
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('error-box').style.display = 'none';
+  const fd = new FormData();
+  fd.append('file', file);
+  try {
+    const res  = await fetch('/parse', { method:'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Parse failed');
+    currentData = data;
+    render(data);
+  } catch(err) {
+    showError('PARSE ERROR // ' + err.message);
+  } finally {
+    document.getElementById('loader').style.display = 'none';
+  }
+}
+
+function showError(msg) {
+  const b = document.getElementById('error-box');
+  b.textContent = msg; b.style.display = 'block';
+}
+
+// ── Main render ────────────────────────────────────────────────────────
+function render(d) {
+  document.getElementById('meta-bar').innerHTML = `
+    <div class="meta-item">📄 <strong>${esc(d.filename)}</strong></div>
+    <div class="meta-item">SIZE <strong>${fmt_size(d.raw_size)}</strong></div>
+    <div class="meta-item">HOPS <strong>${d.hop_count}</strong></div>
+    <div class="meta-item">LINKS <strong>${d.links.length}</strong></div>
+    <div class="meta-item">ATTACH <strong>${d.attachments.length}</strong></div>
+    <div class="meta-item" style="margin-left:auto">
+      <button class="btn btn-red" onclick="reset()">CLEAR SESSION</button>
+    </div>`;
+
+  renderSecurity(d.security);
+
+  // Key headers
+  const important = ['from','to','cc','subject','date','reply-to','message-id','x-mailer','user-agent'];
+  const kg = document.getElementById('key-headers');
+  kg.innerHTML = '';
+  for (const k of important) {
+    const v = d.key_headers[k];
+    if (!v) continue;
+    const row = document.createElement('div');
+    row.className = 'kh-row' + (['from','subject','date'].includes(k) ? ' highlight' : '');
+    row.innerHTML = `<span class="kh-key">${k.toUpperCase()}</span><span class="kh-val">${esc(v)}</span>`;
+    kg.appendChild(row);
+  }
+
+  buildBodyTabs(d);
+
+  // Attachments
+  if (d.attachments.length > 0) {
+    document.getElementById('attach-panel').style.display = '';
+    document.getElementById('attach-count').textContent = d.attachments.length;
+    const list = document.getElementById('attach-list');
+    list.innerHTML = '';
+    d.attachments_data.forEach(a => {
+      const row = document.createElement('div');
+      row.className = 'attach-item';
+      row.innerHTML = `
+        <div>
+          <div class="attach-name">${esc(a.filename)}</div>
+          <div class="attach-meta">${esc(a.content_type)} · ${fmt_size(a.size)}</div>
+        </div>
+        <button class="btn btn-green" onclick='downloadAttach(${JSON.stringify(JSON.stringify(a))})'>SAVE</button>`;
+      list.appendChild(row);
+    });
+  } else {
+    document.getElementById('attach-panel').style.display = 'none';
+  }
+
+  // All headers
+  const tbl = document.getElementById('all-headers');
+  tbl.innerHTML = '';
+  d.all_headers.forEach(h => {
+    const tr = document.createElement('tr');
+    tr.dataset.key = h.key.toLowerCase();
+    tr.dataset.val = h.value.toLowerCase();
+    tr.innerHTML = `<td>${esc(h.key)}</td><td>${esc(h.value)}</td>`;
+    tbl.appendChild(tr);
+  });
+  document.getElementById('all-hdr-count').textContent = d.all_headers.length;
+
+  // Hops panel
+  renderHops(d);
+
+  // Links panel
+  renderLinks(d);
+
+  document.getElementById('results').style.display = '';
+}
+
+function renderSecurity(items) {
+  const grid = document.getElementById('sec-grid');
+  grid.innerHTML = '';
+  let failCount = 0;
+  const icons = {pass:'✓', fail:'✗', warn:'⚠', unknown:'?'};
+  items.forEach(s => {
+    if (s.status === 'fail' || s.status === 'warn') failCount++;
+    const el = document.createElement('div');
+    el.className = `sec-badge ${s.status}`;
+    el.innerHTML = `<span class="sec-label">${esc(s.label)}</span><span class="sec-status">${icons[s.status]||'?'} ${s.status.toUpperCase()}</span><span class="sec-detail">${esc(s.detail)}</span>`;
+    grid.appendChild(el);
+  });
+  const tag = document.getElementById('sec-tag');
+  tag.textContent = failCount > 0 ? `${failCount} ISSUE${failCount>1?'S':''}` : 'CLEAN';
+  tag.style.background = failCount > 0 ? 'var(--accent3)' : 'var(--accent2)';
+  tag.style.color = 'var(--bg)';
+}
+
+// ── Body tabs ──────────────────────────────────────────────────────────
+function buildBodyTabs(d) {
+  const tabsEl = document.getElementById('body-tabs');
+  const contentsEl = document.getElementById('body-contents');
+  tabsEl.innerHTML = ''; contentsEl.innerHTML = '';
+  const tabs = [];
+  if (d.html_body)  tabs.push({id:'html', label:'HTML'});
+  if (d.text_body)  tabs.push({id:'text', label:'PLAIN TEXT'});
+  tabs.push({id:'raw', label:'RAW SOURCE'});
+
+  tabs.forEach((t, i) => {
+    const btn = document.createElement('button');
+    btn.className = 'body-tab' + (i===0?' active':'');
+    btn.textContent = t.label;
+    btn.onclick = () => {
+      document.querySelectorAll('.body-tab').forEach(b => b.classList.remove('active'));
+      document.querySelectorAll('.body-content').forEach(c => c.classList.remove('active'));
+      btn.classList.add('active');
+      document.getElementById('tab-'+t.id).classList.add('active');
+    };
+    tabsEl.appendChild(btn);
+
+    const div = document.createElement('div');
+    div.id = 'tab-' + t.id;
+    div.className = 'body-content' + (i===0?' active':'');
+
+    if (t.id === 'html' && d.html_body) {
+      const iframe = document.createElement('iframe');
+      iframe.className = 'email-frame';
+      iframe.sandbox = 'allow-same-origin';
+      div.appendChild(iframe);
+      setTimeout(() => {
+        iframe.contentDocument.open();
+        iframe.contentDocument.write(d.html_body);
+        iframe.contentDocument.close();
+        const resize = () => {
+          iframe.style.height = Math.min(iframe.contentDocument.documentElement.scrollHeight + 20, 800) + 'px';
+        };
+        iframe.onload = resize; setTimeout(resize, 300);
+      }, 0);
+    } else if (t.id === 'text' && d.text_body) {
+      const pre = document.createElement('pre');
+      pre.className = 'text-body'; pre.textContent = d.text_body;
+      div.appendChild(pre);
+    } else if (t.id === 'raw') {
+      const pre = document.createElement('pre');
+      pre.className = 'raw-body';
+      pre.textContent = d.all_headers.map(h => `${h.key}: ${h.value}`).join('\n') +
+        '\n\n' + (d.text_body || d.html_body || '(no body)');
+      div.appendChild(pre);
+    }
+    contentsEl.appendChild(div);
+  });
+}
+
+// ── HOP CHAIN ─────────────────────────────────────────────────────────
+function renderHops(d) {
+  const empty   = document.getElementById('hops-empty');
+  const content = document.getElementById('hops-content');
+  const tl = document.getElementById('hop-timeline');
+  tl.innerHTML = '';
+
+  if (!d || !d.hops || d.hops.length === 0) {
+    empty.style.display = ''; content.style.display = 'none'; return;
+  }
+  empty.style.display = 'none'; content.style.display = '';
+
+  // Meta
+  const totalSec = (() => {
+    const ts = d.hops.filter(h => h.timestamp).map(h => new Date(h.timestamp));
+    if (ts.length < 2) return null;
+    return Math.round((Math.max(...ts) - Math.min(...ts)) / 1000);
+  })();
+
+  document.getElementById('hops-meta').innerHTML = `
+    <div class="meta-item">📄 <strong>${esc(d.filename)}</strong></div>
+    <div class="meta-item">HOPS <strong>${d.hops.length}</strong></div>
+    ${totalSec !== null ? `<div class="meta-item">TOTAL TRANSIT <strong>${fmt_delay(totalSec)}</strong></div>` : ''}`;
+
+  d.hops.forEach((hop, i) => {
+    const isFirst = i === 0;
+    const isLast  = i === d.hops.length - 1;
+    const delayCls = hop.delay_sec > 3600 ? 'veryslow' : hop.delay_sec > 300 ? 'slow' : '';
+
+    const row = document.createElement('div');
+    row.className = 'hop-row';
+    row.innerHTML = `
+      <div class="hop-connector">
+        <div class="hop-node ${isFirst?'first':''} ${isLast?'last':''}"></div>
+        <div class="hop-line"></div>
+      </div>
+      <div class="hop-card">
+        <div class="hop-header">
+          <span class="hop-idx">HOP ${i+1}</span>
+          ${hop.from ? `<span class="hop-from">${esc(hop.from)}</span>` : ''}
+          ${hop.from && hop.by ? `<span class="hop-arrow">→</span>` : ''}
+          ${hop.by   ? `<span class="hop-by">${esc(hop.by)}</span>` : ''}
+          ${hop.with ? `<span class="hop-proto">${esc(hop.with)}</span>` : ''}
+          <span class="hop-raw-toggle" onclick="this.nextElementSibling.classList.toggle('open')">[ RAW ]</span>
+        </div>
+        <div class="hop-meta">
+          ${hop.ts_str ? `<span class="hop-ts">🕐 ${esc(hop.ts_str)}</span>` : ''}
+          ${hop.delay_sec !== null && i > 0 ? `<span class="hop-delay ${delayCls}">⏱ +${fmt_delay(hop.delay_sec)}</span>` : ''}
+        </div>
+        <div class="hop-raw">${esc(hop.raw)}</div>
+      </div>`;
+    tl.appendChild(row);
+  });
+}
+
+// ── LINK MAP ──────────────────────────────────────────────────────────
+let allLinks = [];
+let currentLinkFilter = 'all';
+
+function renderLinks(d) {
+  const empty   = document.getElementById('links-empty');
+  const content = document.getElementById('links-content');
+  if (!d || !d.links || d.links.length === 0) {
+    empty.style.display = ''; content.style.display = 'none'; return;
+  }
+  empty.style.display = 'none'; content.style.display = '';
+  allLinks = d.links;
+
+  const mismatches = d.links.filter(l => l.mismatch).length;
+  document.getElementById('links-meta').innerHTML = `
+    <div class="meta-item">📄 <strong>${esc(d.filename)}</strong></div>
+    <div class="meta-item">LINKS <strong>${d.links.length}</strong></div>
+    ${mismatches ? `<div class="meta-item" style="color:var(--accent3)">⚠ MISMATCH <strong>${mismatches}</strong></div>` : ''}`;
+
+  applyLinkFilter();
+}
+
+function applyLinkFilter() {
+  const list = document.getElementById('link-list');
+  list.innerHTML = '';
+  const f = currentLinkFilter;
+  const filtered = allLinks.filter(l => {
+    if (f === 'all') return true;
+    if (f === 'mismatch') return l.mismatch;
+    return l.source === f;
+  });
+  if (filtered.length === 0) {
+    list.innerHTML = '<div class="msg-empty">NO LINKS MATCH FILTER</div>'; return;
+  }
+  filtered.forEach(l => {
+    const item = document.createElement('div');
+    item.className = 'link-item' + (l.mismatch ? ' mismatch' : '');
+    item.dataset.url = l.url;
+    item.dataset.mismatch = l.mismatch;
+
+    let domain = '';
+    try { domain = new URL(l.url).hostname; } catch(e) {}
+
+    item.innerHTML = `
+      <span class="link-source-tag">${esc(l.source)}</span>
+      <div class="link-url">${esc(l.url)}</div>
+      ${l.text ? `<div class="link-text-label">ANCHOR TEXT: <span>${esc(l.text)}</span></div>` : ''}
+      ${l.mismatch ? `<div class="link-mismatch-flag">⚠ LINK TEXT DOMAIN DIFFERS FROM HREF DOMAIN</div>` : ''}`;
+
+    item.addEventListener('mouseenter', ev => showTooltip(ev, l, domain));
+    item.addEventListener('mousemove',  ev => moveTooltip(ev));
+    item.addEventListener('mouseleave', hideTooltip);
+    list.appendChild(item);
+  });
+}
+
+function filterLinks(f, btn) {
+  currentLinkFilter = f;
+  document.querySelectorAll('.link-filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyLinkFilter();
+}
+
+// ── Tooltip ────────────────────────────────────────────────────────────
+const tooltip = document.getElementById('link-tooltip');
+function showTooltip(ev, link, domain) {
+  document.getElementById('tt-url').textContent = link.url;
+  document.getElementById('tt-domain').textContent = domain ? '⬡ ' + domain : '';
+  document.getElementById('tt-warn').textContent = link.mismatch ? '⚠ ANCHOR TEXT USES DIFFERENT DOMAIN — POSSIBLE DECEPTION' : '';
+  tooltip.classList.add('show');
+  moveTooltip(ev);
+}
+function moveTooltip(ev) {
+  let x = ev.clientX + 16, y = ev.clientY + 16;
+  if (x + 490 > window.innerWidth)  x = ev.clientX - 490;
+  if (y + 120 > window.innerHeight) y = ev.clientY - 120;
+  tooltip.style.left = x + 'px';
+  tooltip.style.top  = y + 'px';
+}
+function hideTooltip() { tooltip.classList.remove('show'); }
+
+// ── DIFF ───────────────────────────────────────────────────────────────
+let diffFileA = null, diffFileB = null;
+let currentDiffStatus = 'all';
+let diffData = null;
+
+function diffSlotChange(slot, input) {
+  const f = input.files[0];
+  if (!f) return;
+  if (slot === 'a') { diffFileA = f; document.getElementById('diff-name-a').textContent = f.name; }
+  else              { diffFileB = f; document.getElementById('diff-name-b').textContent = f.name; }
+}
+
+async function runDiff() {
+  if (!diffFileA || !diffFileB) {
+    document.getElementById('diff-error').textContent = 'ERROR // Load both EML files first.';
+    document.getElementById('diff-error').style.display = '';
+    return;
+  }
+  document.getElementById('diff-error').style.display = 'none';
+  document.getElementById('diff-results').style.display = 'none';
+  document.getElementById('diff-loader').style.display = '';
+  document.getElementById('diff-summary').innerHTML = '';
+
+  const fd = new FormData();
+  fd.append('file_a', diffFileA);
+  fd.append('file_b', diffFileB);
+
+  try {
+    const res  = await fetch('/diff', { method:'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Diff failed');
+    diffData = data;
+    renderDiff(data);
+  } catch(err) {
+    document.getElementById('diff-error').textContent = 'DIFF ERROR // ' + err.message;
+    document.getElementById('diff-error').style.display = '';
+  } finally {
+    document.getElementById('diff-loader').style.display = 'none';
+  }
+}
+
+function renderDiff(data) {
+  document.getElementById('diff-col-a').textContent = data.filename_a;
+  document.getElementById('diff-col-b').textContent = data.filename_b;
+
+  const s = data.summary;
+  document.getElementById('diff-summary').innerHTML = `
+    <div class="diff-sum-item" style="color:var(--textdim)">SAME <strong style="color:var(--text)">${s.same}</strong></div>
+    <div class="diff-sum-item" style="color:var(--warn)">DIFFER <strong>${s.differ}</strong></div>
+    <div class="diff-sum-item" style="color:var(--accent2)">ONLY A <strong>${s.only_a}</strong></div>
+    <div class="diff-sum-item" style="color:var(--accent3)">ONLY B <strong>${s.only_b}</strong></div>`;
+
+  buildDiffTable(data.diff);
+  document.getElementById('diff-results').style.display = '';
+}
+
+function buildDiffTable(rows) {
+  const tbody = document.getElementById('diff-tbody');
+  tbody.innerHTML = '';
+  rows.forEach(r => {
+    const tr = document.createElement('tr');
+    tr.className = `diff-row-${r.status}`;
+    tr.dataset.status = r.status;
+    tr.dataset.key    = r.key;
+    const va = r.a.join(' | ');
+    const vb = r.b.join(' | ');
+    tr.innerHTML = `
+      <td class="key-col">${esc(r.key)}</td>
+      <td class="val-a">${esc(va) || '<span style="color:var(--dim)">—</span>'}</td>
+      <td class="val-b">${esc(vb) || '<span style="color:var(--dim)">—</span>'}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function filterDiffStatus(status, btn) {
+  currentDiffStatus = status;
+  document.querySelectorAll('.diff-filter-bar .link-filter-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  applyDiffFilter();
+}
+
+function filterDiff(q) {
+  applyDiffFilter(q);
+}
+
+function applyDiffFilter(q) {
+  q = (q || document.querySelector('.diff-search')?.value || '').toLowerCase();
+  const rows = document.querySelectorAll('#diff-tbody tr');
+  rows.forEach(r => {
+    const statusOk = currentDiffStatus === 'all' || r.dataset.status === currentDiffStatus;
+    const queryOk  = !q || r.dataset.key.includes(q) || r.textContent.toLowerCase().includes(q);
+    r.style.display = (statusOk && queryOk) ? '' : 'none';
+  });
+}
+
+function clearDiff() {
+  diffFileA = diffFileB = null; diffData = null;
+  document.getElementById('diff-name-a').textContent = '— drop or click —';
+  document.getElementById('diff-name-b').textContent = '— drop or click —';
+  document.getElementById('diff-file-a').value = '';
+  document.getElementById('diff-file-b').value = '';
+  document.getElementById('diff-results').style.display = 'none';
+  document.getElementById('diff-summary').innerHTML = '';
+  document.getElementById('diff-error').style.display = 'none';
+}
+
+// ── Misc ───────────────────────────────────────────────────────────────
+function filterHeaders(q) {
+  document.querySelectorAll('#all-headers tr').forEach(r => {
+    r.style.display = (!q || r.dataset.key.includes(q.toLowerCase()) || r.dataset.val.includes(q.toLowerCase())) ? '' : 'none';
+  });
+}
+
+function copyBody() {
+  if (!currentData) return;
+  navigator.clipboard.writeText(currentData.text_body || currentData.html_body || '').then(() => showToast('COPIED'));
+}
+
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 1800);
+}
+
+function printView() {
+  const html = currentData?.html_body;
+  if (!html) { window.print(); return; }
+  const w = window.open('','_blank');
+  w.document.write('<html><body style="font-family:sans-serif;padding:20px">' + html + '</body></html>');
+  w.document.close(); w.print();
+}
+
+async function downloadAttach(jsonStr) {
+  const a = JSON.parse(jsonStr);
+  const res = await fetch('/attachment', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({data:a.data, filename:a.filename, content_type:a.content_type})
+  });
+  const blob = await res.blob();
+  const url  = URL.createObjectURL(blob);
+  const el   = document.createElement('a');
+  el.href = url; el.download = a.filename; el.click();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+function reset() {
+  currentData = null;
+  document.getElementById('results').style.display = 'none';
+  document.getElementById('error-box').style.display = 'none';
+  document.getElementById('file-input').value = '';
+  document.getElementById('hops-empty').style.display = '';
+  document.getElementById('hops-content').style.display = 'none';
+  document.getElementById('links-empty').style.display = '';
+  document.getElementById('links-content').style.display = 'none';
+  allLinks = [];
+}
+</script>
+</body>
+</html>
